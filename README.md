@@ -74,7 +74,8 @@ Push a tag in `YYYY.MM.DD.xx` format, such as `2026.12.23.00`, to build and
 publish a GitHub prerelease. Use a new two-digit sequence (`00` through `99`)
 for each release on the same date. GitHub Actions builds Windows, Linux,
 macOS, Android, and an unsigned iOS IPA on the appropriate hosted runners.
-The release is published only after all builds succeed.
+The release is published after the Windows, Linux, and Android builds succeed;
+macOS and iOS candidates are added when their builds succeed.
 
 The tag is the canonical release version. Platform version metadata uses
 `YYYY.M.D` as the build name; Windows and macOS use the daily sequence as the

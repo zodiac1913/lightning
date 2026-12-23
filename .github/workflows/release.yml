@@ -160,16 +160,23 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [version, linux, windows, android, macos, ios]
+    needs: [version, linux, windows, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: lightning-*
+          name: lightning-linux
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: lightning-windows
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: lightning-android
+          path: dist
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -180,7 +187,41 @@ jobs:
           Early-access candidate. Back up files before syncing; end-to-end sync has not been verified.
 
           The Android APK uses a debug signing key, which may change between builds and prevent in-place updates.
-          The macOS app is not notarized by Apple.
+          Apple builds are added when available. The macOS app is not notarized by Apple.
           The iOS IPA is unsigned and must be signed by the installer before it can run on a device.
           EOF
           gh release create "$TAG" dist/* --verify-tag --prerelease --title "Lightning $TAG" --notes-file release-notes.txt
+
+  publish-macos:
+    needs: [publish, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lightning-macos
+          path: dist
+      - name: Add macOS candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/lightning-macos.zip
+
+  publish-ios:
+    needs: [publish, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lightning-ios
+          path: dist
+      - name: Add iOS candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/lightning-ios-unsigned.ipa
