@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../services/auth_service.dart';
@@ -120,6 +122,9 @@ class _SyncScreenState extends State<SyncScreen> {
       }
       // Default to Documents/Mammatus on Android
       syncDir = '/storage/emulated/0/Documents/Mammatus';
+    } else if (Platform.isIOS) {
+      final documents = await getApplicationDocumentsDirectory();
+      syncDir = p.join(documents.path, 'Mammatus');
     } else if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       // Desktop: native folder picker
       final result = await FilePicker.platform.getDirectoryPath(
@@ -128,7 +133,7 @@ class _SyncScreenState extends State<SyncScreen> {
       if (result == null) return;
       syncDir = result;
     } else {
-      syncDir = '/storage/emulated/0/Documents/Mammatus';
+      throw UnsupportedError('Sync folder selection is not supported on this platform');
     }
 
     final prefs = await SharedPreferences.getInstance();

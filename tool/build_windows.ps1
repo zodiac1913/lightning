@@ -60,4 +60,4 @@ $size = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
 Write-Host ""
 Write-Host "✓ Done! Package: $zipPath ($size MB)" -ForegroundColor Green
 Write-Host ""
-Write-Host "To deploy: copy $zipPath to the Mammatus web/public/ directory as 'lightning-windows.zip'" -ForegroundColor Yellow
+Write-Host "For future Mammatus downloads, attach $zipPath to a Lightning GitHub release." -ForegroundColor Yellow

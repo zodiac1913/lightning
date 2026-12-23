@@ -1,0 +1,186 @@
+name: Release candidates
+
+on:
+  push:
+    tags:
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9][0-9]'
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      build_name: ${{ steps.version.outputs.build_name }}
+      build_number: ${{ steps.version.outputs.build_number }}
+      daily_number: ${{ steps.version.outputs.daily_number }}
+    steps:
+      - id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import os
+          import re
+
+          tag = os.environ["TAG"]
+          if not re.fullmatch(r"\d{4}\.\d{2}\.\d{2}\.\d{2}", tag):
+              raise SystemExit("Expected YYYY.MM.DD.xx")
+          year, month, day, sequence = map(int, tag.split("."))
+          datetime.date(year, month, day)
+          build_number = int(tag.replace(".", ""))
+          if build_number > 2100000000:
+              raise SystemExit("Android version code exceeds 2100000000")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"build_name={year}.{month}.{day}", file=output)
+              print(f"build_number={build_number}", file=output)
+              print(f"daily_number={sequence}", file=output)
+          PY
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          cache: true
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev
+      - run: flutter pub get
+      - name: Build and package Linux
+        run: |
+          flutter build linux --release --build-name="${{ needs.version.outputs.build_name }}" --build-number="${{ needs.version.outputs.daily_number }}"
+          mkdir -p dist
+          tar -czf dist/lightning-linux.tar.gz -C build/linux/x64/release/bundle .
+          cp tool/install-linux.sh dist/lightning-linux-install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightning-linux
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          cache: true
+      - run: flutter pub get
+      - name: Build and package Windows
+        shell: pwsh
+        run: |
+          flutter build windows --release --build-name="${{ needs.version.outputs.build_name }}" --build-number="${{ needs.version.outputs.daily_number }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path 'build/windows/x64/runner/Release/*' -DestinationPath 'dist/lightning-windows.zip'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightning-windows
+          path: dist/lightning-windows.zip
+          if-no-files-found: error
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          cache: true
+      - run: flutter pub get
+      - name: Build Android APK
+        env:
+          LIGHTNING_RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          flutter build apk --release --build-name="${{ needs.version.outputs.build_name }}" --build-number="${{ needs.version.outputs.build_number }}"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/lightning.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightning-android
+          path: dist/lightning.apk
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          cache: true
+      - run: flutter pub get
+      - name: Build and package macOS
+        run: |
+          flutter build macos --release --build-name="${{ needs.version.outputs.build_name }}" --build-number="${{ needs.version.outputs.daily_number }}"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/lightning.app dist/lightning-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightning-macos
+          path: dist/lightning-macos.zip
+          if-no-files-found: error
+
+  ios:
+    needs: version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          cache: true
+      - run: flutter pub get
+      - name: Build unsigned iOS IPA
+        run: |
+          flutter build ios --release --no-codesign --build-name="${{ needs.version.outputs.build_name }}" --build-number="${{ needs.version.outputs.build_number }}"
+          mkdir -p dist Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry dist/lightning-ios-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightning-ios
+          path: dist/lightning-ios-unsigned.ipa
+          if-no-files-found: error
+
+  publish:
+    needs: [version, linux, windows, android, macos, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lightning-*
+          path: dist
+          merge-multiple: true
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > release-notes.txt <<'EOF'
+          Early-access candidate. Back up files before syncing; end-to-end sync has not been verified.
+
+          The Android APK uses a debug signing key, which may change between builds and prevent in-place updates.
+          The macOS app is not notarized by Apple.
+          The iOS IPA is unsigned and must be signed by the installer before it can run on a device.
+          EOF
+          gh release create "$TAG" dist/* --verify-tag --prerelease --title "Lightning $TAG" --notes-file release-notes.txt
