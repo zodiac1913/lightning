@@ -10,7 +10,8 @@
 # Prerequisites:
 #   - Flutter SDK (with linux desktop enabled)
 #   - Build deps: sudo apt install clang cmake ninja-build \
-#       pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev
+#       pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev \
+#       libayatana-appindicator3-dev
 # ============================================================
 
 set -e
